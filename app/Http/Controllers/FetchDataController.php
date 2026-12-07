@@ -231,14 +231,17 @@ class FetchDataController extends Controller
                     'id' => (int) $issuance->id,
                     'assignment_type_label' => $issuance->assignment_type_label,
                     'assigned_to' => $issuance->getEmployee?->emp_name ?? $issuance->location_display,
+                    'employee_name' => $issuance->getEmployee?->emp_name ?? '-',
                     'department_display' => $issuance->department_display,
                     'asset_type' => $stock?->getAsset?->type ?? '-',
                     'model' => $stock?->model ?? '-',
                     'serial_no' => $stock?->serial_no ?? '-',
                     'issuance_date' => $issuance->issuance_date?->format('d-M-Y') ?? '-',
+                    'issuance_date_iso' => $issuance->issuance_date?->format('Y-m-d') ?? '',
                     'status' => $stock?->status ?? '-',
                     'location_display' => $issuance->location_display,
                     'can_edit' => (bool) $canEdit,
+                    'can_return' => (bool) $canEdit,
                     'can_delete' => $canDelete,
                 ];
             })->values(),
@@ -246,59 +249,157 @@ class FetchDataController extends Controller
     }
 
     function ReturnList() {
-        $issuances = Issuance::with('getStock.getAsset', 'getEmployee.getDepartment', 'assignedLocation', 'assignedDepartment')
-            ->whereNull('return_date')
-            ->orderByDesc('issuance_date')
-            ->orderByDesc('id')
-            ->get();
-        return view('stockReturn', ['issuancedata' => $issuances]);
+        return view('stockReturn');
+    }
+
+    public function StockReturnListing(Request $request): JsonResponse
+    {
+        return $this->IssuanceListing($request);
     }
 
     function IssuanceHistory(Request $request) {
-        $query = Issuance::with('getStock.getAsset', 'getEmployee.getDepartment', 'assignedLocation', 'assignedDepartment');
-
-        if ($request->filled('employee_id')) {
-            $query->where('employee_id', $request->employee_id);
-        }
-        if ($request->filled('stock_id')) {
-            $query->where('stock_id', $request->stock_id);
-        } elseif ($request->filled('asset_id')) {
-            $query->whereHas('getStock', function ($stockQuery) use ($request) {
-                $stockQuery->where('asset_id', $request->asset_id);
-            });
-        }
-        if ($request->filled('from_date')) {
-            $query->whereDate('issuance_date', '>=', $request->from_date);
-        }
-        if ($request->filled('to_date')) {
-            $query->whereDate('issuance_date', '<=', $request->to_date);
-        }
-        if ($request->status === 'issued') {
-            $query->whereNull('return_date');
-        } elseif ($request->status === 'returned') {
-            $query->whereNotNull('return_date');
-        }
-
-        if ($request->filled('stock_id')) {
-            $query->orderBy('issuance_date')->orderBy('id');
-        } else {
-            $query->orderByDesc('issuance_date')->orderByDesc('id');
-        }
-
-        $history = $query->get();
-        $selectedStock = $request->filled('stock_id')
-            ? Stock::with('getAsset')->find($request->stock_id)
-            : null;
-
         return view('issuanceHistory', [
-            'history' => $history,
             'employees' => Employee::with('GetDepartment')->orderBy('emp_name')->get(),
             'assets' => Asset::orderBy('type')->get(),
             'stocks' => Stock::with('getAsset')->orderBy('serial_no')->get(),
-            'selectedStock' => $selectedStock,
-            'issuedCount' => $history->whereNull('return_date')->count(),
-            'returnedCount' => $history->whereNotNull('return_date')->count(),
         ]);
+    }
+
+    public function IssuanceHistoryListing(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'employee_id' => ['nullable', 'integer', 'min:1'],
+            'asset_id' => ['nullable', 'integer', 'min:1'],
+            'stock_id' => ['nullable', 'integer', 'min:1'],
+            'status' => ['nullable', 'in:issued,returned'],
+            'from_date' => ['nullable', 'date_format:Y-m-d'],
+            'to_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $query = $this->issuanceHistoryQuery($filters);
+        $recordsTotal = (clone $query)->count('issuances.id');
+        $issuedCount = (clone $query)->whereNull('issuances.return_date')->count('issuances.id');
+        $returnedCount = (clone $query)->whereNotNull('issuances.return_date')->count('issuances.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('issuances.assignment_type', 'like', $like)
+                    ->orWhere('employees.emp_name', 'like', $like)
+                    ->orWhere('employees.designation', 'like', $like)
+                    ->orWhere('employee_departments.dep_name', 'like', $like)
+                    ->orWhere('assigned_departments.dep_name', 'like', $like)
+                    ->orWhere('locations.name', 'like', $like)
+                    ->orWhere('issuances.location', 'like', $like)
+                    ->orWhere('assets.type', 'like', $like)
+                    ->orWhere('stocks.model', 'like', $like)
+                    ->orWhere('stocks.serial_no', 'like', $like)
+                    ->orWhere('issuances.issuance_date', 'like', $like)
+                    ->orWhere('issuances.return_date', 'like', $like)
+                    ->orWhereRaw("CASE WHEN issuances.return_date IS NULL THEN 'Issued' ELSE 'Returned' END LIKE ?", [$like]);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('issuances.id');
+        $columnMap = [
+            'assignment_type_label' => "CASE WHEN issuances.assignment_type IS NOT NULL THEN issuances.assignment_type WHEN issuances.employee_id IS NOT NULL THEN 'employee' ELSE 'location' END",
+            'assigned_to' => "COALESCE(NULLIF(employees.emp_name, ''), NULLIF(locations.name, ''), issuances.location)",
+            'designation' => 'employees.designation',
+            'department_display' => 'COALESCE(assigned_departments.dep_name, employee_departments.dep_name)',
+            'asset_type' => 'assets.type',
+            'model' => 'stocks.model',
+            'serial_no' => 'stocks.serial_no',
+            'issuance_date' => 'issuances.issuance_date',
+            'return_date' => 'issuances.return_date',
+            'location_display' => "COALESCE(NULLIF(locations.name, ''), NULLIF(issuances.location, ''), '-')",
+            'history_status' => "CASE WHEN issuances.return_date IS NULL THEN 'Issued' ELSE 'Returned' END",
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $stockFilterApplied = ! empty($filters['stock_id']);
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderByRaw($columnMap[$orderColumn].' '.$orderDirection)
+                ->orderBy('issuances.id', $orderDirection);
+        } elseif ($stockFilterApplied) {
+            $query->orderBy('issuances.issuance_date')->orderBy('issuances.id');
+        } else {
+            $query->orderByDesc('issuances.issuance_date')->orderByDesc('issuances.id');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $history = $query
+            ->offset($start)
+            ->limit($length)
+            ->get();
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'summary' => [
+                'total' => $recordsTotal,
+                'issued' => $issuedCount,
+                'returned' => $returnedCount,
+            ],
+            'data' => $history->map(function (Issuance $issuance) {
+                $stock = $issuance->getStock;
+
+                return [
+                    'id' => (int) $issuance->id,
+                    'assignment_type_label' => $issuance->assignment_type_label,
+                    'assigned_to' => $issuance->getEmployee?->emp_name ?? $issuance->location_display,
+                    'designation' => $issuance->getEmployee?->designation ?? '-',
+                    'department_display' => $issuance->department_display,
+                    'asset_type' => $stock?->getAsset?->type ?? '-',
+                    'model' => $stock?->model ?? '-',
+                    'serial_no' => $stock?->serial_no ?? '-',
+                    'issuance_date' => $issuance->issuance_date?->format('d-M-Y') ?? '-',
+                    'return_date' => $issuance->return_date?->format('d-M-Y') ?? '-',
+                    'held_for' => $issuance->held_for,
+                    'location_display' => $issuance->location_display,
+                    'history_status' => $issuance->history_status,
+                ];
+            })->values(),
+        ]);
+    }
+
+    private function issuanceHistoryQuery(array $filters)
+    {
+        $query = Issuance::query()
+            ->leftJoin('stocks', 'stocks.id', '=', 'issuances.stock_id')
+            ->leftJoin('assets', 'assets.id', '=', 'stocks.asset_id')
+            ->leftJoin('employees', 'employees.id', '=', 'issuances.employee_id')
+            ->leftJoin('departments as employee_departments', 'employee_departments.id', '=', 'employees.department_id')
+            ->leftJoin('departments as assigned_departments', 'assigned_departments.id', '=', 'issuances.department_id')
+            ->leftJoin('locations', 'locations.id', '=', 'issuances.location_id')
+            ->select('issuances.*')
+            ->with('getStock.getAsset', 'getEmployee.getDepartment', 'assignedLocation', 'assignedDepartment');
+
+        if (! empty($filters['employee_id'])) {
+            $query->where('issuances.employee_id', $filters['employee_id']);
+        }
+        if (! empty($filters['stock_id'])) {
+            $query->where('issuances.stock_id', $filters['stock_id']);
+        } elseif (! empty($filters['asset_id'])) {
+            $query->where('stocks.asset_id', $filters['asset_id']);
+        }
+        if (! empty($filters['from_date'])) {
+            $query->whereDate('issuances.issuance_date', '>=', $filters['from_date']);
+        }
+        if (! empty($filters['to_date'])) {
+            $query->whereDate('issuances.issuance_date', '<=', $filters['to_date']);
+        }
+        if (($filters['status'] ?? null) === 'issued') {
+            $query->whereNull('issuances.return_date');
+        } elseif (($filters['status'] ?? null) === 'returned') {
+            $query->whereNotNull('issuances.return_date');
+        }
+
+        return $query;
     }
     // Fetching user data from database and passing it to the userList view  (Not in use)  -- This is for admin only to view all users.  Not for regular users.  --
     function UserList() {

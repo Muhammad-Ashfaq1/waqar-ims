@@ -66,18 +66,38 @@
     });
   }
 
-  function postReturn(url, date) {
+  function submitReturn(url, date) {
     var token = $('meta[name="csrf-token"]').attr('content');
-    var form = document.createElement('form');
-    form.method = 'POST';
-    form.action = url;
-    form.style.display = 'none';
-    form.innerHTML =
-      '<input type="hidden" name="_token" value="' + escapeHtml(token) + '">' +
-      '<input type="hidden" name="_method" value="PUT">' +
-      '<input type="hidden" name="return_date" value="' + escapeHtml(date) + '">';
-    document.body.appendChild(form);
-    form.submit();
+    return $.ajax({
+      url: url,
+      type: 'PUT',
+      data: { _token: token, return_date: date },
+      dataType: 'json',
+      headers: { Accept: 'application/json' }
+    });
+  }
+
+  function renderReturnNotification(response) {
+    if (window.InventoryDataTable) {
+      window.InventoryDataTable.renderFlasherNotification(response);
+    } else if (response.flasher && window.flasher) {
+      window.flasher.render(response.flasher);
+    }
+  }
+
+  function showReturnError(xhr) {
+    var response = xhr.responseJSON || {};
+
+    renderReturnNotification(response);
+    if (response.flasher && window.flasher) {
+      return;
+    }
+
+    Swal.fire({
+      title: 'Could not return asset',
+      text: response.message || 'Please try again.',
+      icon: 'error'
+    });
   }
 
   $(document).on('click', '.js-return-asset', function (event) {
@@ -88,6 +108,7 @@
     event.preventDefault();
 
     var $el = $(this);
+    if ($el.data('returning')) return;
 
     confirmReturn({
       employee: $el.attr('data-employee'),
@@ -96,7 +117,20 @@
       issueDate: $el.attr('data-issue-date'),
     }).then(function (result) {
       if (result.isConfirmed) {
-        postReturn($el.attr('data-url'), result.value);
+        var $button = $el;
+        $button.data('returning', true).attr('aria-disabled', 'true');
+
+        submitReturn($el.attr('data-url'), result.value)
+          .done(function (response) {
+            renderReturnNotification(response);
+            if (window.InventoryDataTable) {
+              window.InventoryDataTable.removeRow('#stock-return-table', $button.closest('tr')[0]);
+            }
+          })
+          .fail(showReturnError)
+          .always(function () {
+            $button.removeData('returning').removeAttr('aria-disabled');
+          });
       }
     });
   });

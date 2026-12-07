@@ -205,13 +205,11 @@ class UpdateDataController extends Controller
         $issuance = Issuance::find($id);
 
         if (! $issuance || $issuance->return_date) {
-            toastr()->error('This asset is already returned to stock.');
-            return redirect('stock-return');
+            return $this->respondReturn($request, false, 'This asset is already returned to stock.', 'stock-return', 409);
         }
 
         if ($issuance->issuance_date && $request->input('return_date') < $issuance->issuance_date->format('Y-m-d')) {
-            toastr()->error('Return date cannot be before issue date.');
-            return redirect()->back()->withInput();
+            return $this->respondReturn($request, false, 'Return date cannot be before issue date.', 'back', 422);
         }
 
         $issuance->return_date = $request->input('return_date');
@@ -221,8 +219,34 @@ class UpdateDataController extends Controller
             'status' => Stock::STATUS_IN_STOCK,
         ]);
 
-        toastr()->closeButton(true)->addSuccess('Stock has been returned successfully');
-        return redirect('stock-return');
+        return $this->respondReturn($request, true, 'Stock has been returned successfully', 'stock-return');
+    }
+
+    private function respondReturn(Request $request, bool $success, string $message, string $redirect, int $status = 200)
+    {
+        if ($request->expectsJson()) {
+            if ($success) {
+                toastr()->closeButton(true)->addSuccess($message);
+            } else {
+                toastr()->closeButton(true)->error($message);
+            }
+
+            return response()->json([
+                'success' => $success,
+                'message' => $message,
+                'flasher' => app('flasher')->render('array'),
+            ], $status);
+        }
+
+        if ($success) {
+            toastr()->closeButton(true)->addSuccess($message);
+        } else {
+            toastr()->closeButton(true)->error($message);
+        }
+
+        return $redirect === 'back'
+            ? redirect()->back()->withInput()
+            : redirect($redirect);
     }
 
     public function GetUserID($id)
