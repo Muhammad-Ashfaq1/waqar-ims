@@ -56,6 +56,47 @@
     });
   }
 
+  function reloadTable(table) {
+    var dataTable = table.DataTable();
+
+    dataTable.ajax.reload(function () {
+      var page = dataTable.page.info();
+      if (page.pages > 0 && page.page >= page.pages) {
+        dataTable.page('last').draw('page');
+      }
+    }, false);
+  }
+
+  function renderFlasherNotification(response) {
+    if (response.flasher && window.flasher) {
+      window.flasher.render(response.flasher);
+    }
+  }
+
+  function showDeleteError(xhr) {
+    var response = xhr.responseJSON || {};
+    if (response.flasher) {
+      renderFlasherNotification(response);
+      return;
+    }
+
+    window.Swal.fire({
+      title: 'Could not delete record',
+      text: response.message || 'Please try again.',
+      icon: 'error'
+    });
+  }
+
+  function submitDelete(form) {
+    return $.ajax({
+      url: form.attr('action'),
+      type: 'POST',
+      data: form.serialize(),
+      dataType: 'json',
+      headers: { Accept: 'application/json' }
+    });
+  }
+
   function bindBulkActions(options) {
     var table = $(options.tableSelector);
     var selectedIds = new Set();
@@ -99,8 +140,9 @@
     syncSelection();
 
     $(document).on('click', options.deleteButtonSelector, function () {
-      var formSelector = $(this).data('form');
-      var itemName = $(this).data(options.itemDataKey) || options.defaultItemName;
+      var button = $(this);
+      var form = $(button.data('form'));
+      var itemName = button.data(options.itemDataKey) || options.defaultItemName;
 
       window.Swal.fire({
         title: options.singleDeleteTitle,
@@ -116,7 +158,19 @@
         buttonsStyling: false,
         customClass: { confirmButton: 'btn btn-danger', cancelButton: 'btn btn-default' }
       }).then(function (result) {
-        if (result.isConfirmed) $(formSelector).get(0).submit();
+        if (!result.isConfirmed) return;
+
+        button.prop('disabled', true);
+        submitDelete(form)
+          .done(function (response) {
+            selectedIds.delete(String(button.data('id')));
+            reloadTable(table);
+            renderFlasherNotification(response);
+          })
+          .fail(showDeleteError)
+          .always(function () {
+            button.prop('disabled', false);
+          });
       });
     });
 
@@ -139,11 +193,23 @@
         customClass: { confirmButton: 'btn btn-danger', cancelButton: 'btn btn-default' }
       }).then(function (result) {
         if (!result.isConfirmed) return;
+
         bulkForm.find('.bulk-selected-id').remove();
         selectedIds.forEach(function (id) {
           $('<input>', { type: 'hidden', name: 'ids[]', value: id, class: 'bulk-selected-id' }).appendTo(bulkForm);
         });
-        bulkForm.get(0).submit();
+
+        $(options.bulkButtonSelector).prop('disabled', true);
+        submitDelete(bulkForm)
+          .done(function (response) {
+            selectedIds.clear();
+            bulkForm.find('.bulk-selected-id').remove();
+            reloadTable(table);
+            syncSelection();
+            renderFlasherNotification(response);
+          })
+          .fail(showDeleteError)
+          .always(syncSelection);
       });
     });
   }

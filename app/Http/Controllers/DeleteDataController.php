@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Issuance;
 use App\Models\Stock;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -14,14 +16,10 @@ class DeleteDataController extends Controller
         $this->ensureSuperAdmin($request);
 
         if (! $this->deleteStocks([$id])) {
-            toastr()->error('Stock cannot be deleted while it has an active issuance.');
-
-            return redirect('stocklist');
+            return $this->respond($request, false, 'Stock cannot be deleted while it has an active issuance.', 'stocklist', 409);
         }
 
-        toastr()->closeButton(true)->addSuccess('Stock and its issuance history have been deleted.');
-
-        return redirect('stocklist');
+        return $this->respond($request, true, 'Stock and its issuance history have been deleted.', 'stocklist');
     }
 
     public function destroyStocks(Request $request)
@@ -34,14 +32,10 @@ class DeleteDataController extends Controller
         ]);
 
         if (! $this->deleteStocks($validated['ids'])) {
-            toastr()->error('No stock was deleted. A selected stock has an active issuance.');
-
-            return redirect('stocklist');
+            return $this->respond($request, false, 'No stock was deleted. A selected stock has an active issuance.', 'stocklist', 409);
         }
 
-        toastr()->closeButton(true)->addSuccess(count($validated['ids']).' stock record(s) and their issuance history have been deleted.');
-
-        return redirect('stocklist');
+        return $this->respond($request, true, count($validated['ids']).' stock record(s) and their issuance history have been deleted.', 'stocklist');
     }
 
     public function destroyIssuance(Request $request, int $id)
@@ -49,14 +43,10 @@ class DeleteDataController extends Controller
         $this->ensureSuperAdmin($request);
 
         if (! $this->deleteIssuances([$id])) {
-            toastr()->error('Only active issuance records can be deleted.');
-
-            return redirect('issuance');
+            return $this->respond($request, false, 'Only active issuance records can be deleted.', 'issuance', 409);
         }
 
-        toastr()->closeButton(true)->addSuccess('Issuance has been deleted.');
-
-        return redirect('issuance');
+        return $this->respond($request, true, 'Issuance has been deleted.', 'issuance');
     }
 
     public function destroyIssuances(Request $request)
@@ -69,14 +59,10 @@ class DeleteDataController extends Controller
         ]);
 
         if (! $this->deleteIssuances($validated['ids'])) {
-            toastr()->error('No issuance was deleted. Only active issuance records can be deleted.');
-
-            return redirect('issuance');
+            return $this->respond($request, false, 'No issuance was deleted. Only active issuance records can be deleted.', 'issuance', 409);
         }
 
-        toastr()->closeButton(true)->addSuccess(count($validated['ids']).' issuance record(s) have been deleted.');
-
-        return redirect('issuance');
+        return $this->respond($request, true, count($validated['ids']).' issuance record(s) have been deleted.', 'issuance');
     }
 
     private function deleteStocks(array $ids): bool
@@ -137,5 +123,30 @@ class DeleteDataController extends Controller
     private function ensureSuperAdmin(Request $request): void
     {
         abort_unless($request->user()?->isSuperAdmin(), 403);
+    }
+
+    private function respond(Request $request, bool $success, string $message, string $redirect, int $status = 200): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            if ($success) {
+                toastr()->closeButton(true)->addSuccess($message);
+            } else {
+                toastr()->closeButton(true)->error($message);
+            }
+
+            return response()->json([
+                'success' => $success,
+                'message' => $message,
+                'flasher' => app('flasher')->render('array'),
+            ], $status);
+        }
+
+        if ($success) {
+            toastr()->closeButton(true)->addSuccess($message);
+        } else {
+            toastr()->error($message);
+        }
+
+        return redirect($redirect);
     }
 }

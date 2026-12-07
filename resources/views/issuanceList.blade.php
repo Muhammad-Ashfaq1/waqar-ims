@@ -150,7 +150,7 @@ $(function () {
           actions += '<form id="' + formId + '" action="' + deleteUrl + '/' + id + '" method="POST" style="display:inline;">' +
             '<input type="hidden" name="_token" value="' + escapeHtml(csrfToken) + '">' +
             '<input type="hidden" name="_method" value="DELETE">' +
-            '<button type="button" class="btn btn-app js-delete-issuance" style="padding:5px 5px;min-width:39px;height:31px;" title="Delete issuance" data-form="#' + formId + '" data-serial="' + escapeHtml(row.serial_no) + '"><i class="fa fa-trash"></i></button>' +
+            '<button type="button" class="btn btn-app js-delete-issuance" style="padding:5px 5px;min-width:39px;height:31px;" title="Delete issuance" data-form="#' + formId + '" data-id="' + escapeHtml(row.id) + '" data-serial="' + escapeHtml(row.serial_no) + '"><i class="fa fa-trash"></i></button>' +
             '</form>';
         }
 
