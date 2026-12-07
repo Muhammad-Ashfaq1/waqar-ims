@@ -46,7 +46,7 @@
       searching: true,
       autoWidth: false,
       scrollX: true,
-      ajax: { url: options.url, type: 'GET' },
+      ajax: { url: options.url, type: 'GET', data: options.data },
       columns: options.columns,
       order: [],
       language: {

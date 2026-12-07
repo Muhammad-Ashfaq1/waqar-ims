@@ -37,6 +37,7 @@ Route::middleware(Login::class)->group(function () {
         Route::get('stock-return', 'ReturnList');
         Route::get('stock-return/listing', 'StockReturnListing')->name('stock-return.listing');
         Route::get('issuance-history', 'IssuanceHistory');
+        Route::get('issuance-history/listing', 'IssuanceHistoryListing')->name('issuance-history.listing');
     });
 
     Route::get('locationinfo', [LocationController::class, 'index']);
