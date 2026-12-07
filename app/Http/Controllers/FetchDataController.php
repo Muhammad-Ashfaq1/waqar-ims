@@ -231,14 +231,17 @@ class FetchDataController extends Controller
                     'id' => (int) $issuance->id,
                     'assignment_type_label' => $issuance->assignment_type_label,
                     'assigned_to' => $issuance->getEmployee?->emp_name ?? $issuance->location_display,
+                    'employee_name' => $issuance->getEmployee?->emp_name ?? '-',
                     'department_display' => $issuance->department_display,
                     'asset_type' => $stock?->getAsset?->type ?? '-',
                     'model' => $stock?->model ?? '-',
                     'serial_no' => $stock?->serial_no ?? '-',
                     'issuance_date' => $issuance->issuance_date?->format('d-M-Y') ?? '-',
+                    'issuance_date_iso' => $issuance->issuance_date?->format('Y-m-d') ?? '',
                     'status' => $stock?->status ?? '-',
                     'location_display' => $issuance->location_display,
                     'can_edit' => (bool) $canEdit,
+                    'can_return' => (bool) $canEdit,
                     'can_delete' => $canDelete,
                 ];
             })->values(),
@@ -246,12 +249,12 @@ class FetchDataController extends Controller
     }
 
     function ReturnList() {
-        $issuances = Issuance::with('getStock.getAsset', 'getEmployee.getDepartment', 'assignedLocation', 'assignedDepartment')
-            ->whereNull('return_date')
-            ->orderByDesc('issuance_date')
-            ->orderByDesc('id')
-            ->get();
-        return view('stockReturn', ['issuancedata' => $issuances]);
+        return view('stockReturn');
+    }
+
+    public function StockReturnListing(Request $request): JsonResponse
+    {
+        return $this->IssuanceListing($request);
     }
 
     function IssuanceHistory(Request $request) {

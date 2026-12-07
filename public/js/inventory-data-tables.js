@@ -67,6 +67,39 @@
     }, false);
   }
 
+  function removeRow(selector, rowNode) {
+    var table = $(selector);
+    if (!table.length || !$.fn.DataTable.isDataTable(table)) return;
+
+    var dataTable = table.DataTable();
+    var settings = dataTable.settings()[0];
+    var row = dataTable.row(rowNode);
+    if (!row.node()) return;
+
+    var page = dataTable.page.info();
+    row.remove();
+    $(rowNode).remove();
+
+    if (!settings.oFeatures.bServerSide) {
+      dataTable.draw(false);
+      return;
+    }
+
+    settings._iRecordsTotal = Math.max(0, settings._iRecordsTotal - 1);
+    settings._iRecordsDisplay = Math.max(0, settings._iRecordsDisplay - 1);
+
+    if (settings._iRecordsDisplay > 0 && page.start >= settings._iRecordsDisplay) {
+      dataTable.page('last').draw('page');
+      return;
+    }
+
+    var internals = $.fn.dataTable.ext.internal;
+    if (internals._fnUpdateInfo) internals._fnUpdateInfo(settings);
+    $.each(settings.aoDrawCallback || [], function (_, callback) {
+      if (callback.sName === 'pagination') callback.fn(settings);
+    });
+  }
+
   function renderFlasherNotification(response) {
     if (response.flasher && window.flasher) {
       window.flasher.render(response.flasher);
@@ -219,6 +252,8 @@
     textColumn: textColumn,
     rowNumberColumn: rowNumberColumn,
     initialize: initialize,
+    renderFlasherNotification: renderFlasherNotification,
+    removeRow: removeRow,
     bindBulkActions: bindBulkActions
   };
 })(jQuery, window);
