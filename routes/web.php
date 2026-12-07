@@ -10,6 +10,7 @@ use App\Http\Controllers\UpdateDataController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\LocationDepartmentController;
+use App\Http\Controllers\DeleteDataController;
 use App\Enums\UserPermission;
 
 Route::get('/', function () {
@@ -27,16 +28,25 @@ Route::middleware(Login::class)->group(function () {
 
     Route::controller(FetchDataController::class)->group(function () {
         Route::get('stocklist', 'FetchStockList');
+        Route::get('stocklist/listing', 'StockListing')->name('stocklist.listing');
         Route::get('departmentinfo', 'DepartmentList');
         Route::get('employeeinfo', 'EmployeeList');
         Route::get('assetTypeInfo', 'FetchAssetList');
         Route::get('issuance', 'IssuanceList');
+        Route::get('issuance/listing', 'IssuanceListing')->name('issuance.listing');
         Route::get('stock-return', 'ReturnList');
         Route::get('issuance-history', 'IssuanceHistory');
     });
 
     Route::get('locationinfo', [LocationController::class, 'index']);
     Route::get('location-departments', [LocationDepartmentController::class, 'index'])->name('locationDepartments');
+});
+
+Route::middleware([Login::class, 'role:super_admin'])->controller(DeleteDataController::class)->group(function () {
+    Route::delete('stock/{id}', 'destroyStock')->name('stock.destroy');
+    Route::post('stocks/delete', 'destroyStocks')->name('stocks.bulk-destroy');
+    Route::delete('issuance/{id}', 'destroyIssuance')->name('issuance.destroy');
+    Route::post('issuances/delete', 'destroyIssuances')->name('issuances.bulk-destroy');
 });
 
 Route::middleware([Login::class, 'permission:'.UserPermission::BaseDataManage->value])->group(function () {
