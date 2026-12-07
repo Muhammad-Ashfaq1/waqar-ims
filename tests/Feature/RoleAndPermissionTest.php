@@ -546,21 +546,96 @@ describe('Admin Stock Editing Permissions and Capabilities', function () {
             ->assertForbidden();
     });
 
-    it('renders edit stock button on stocklist only for admin role', function () {
-        // Admin sees the edit link to updateStock
-        $adminView = $this->actingAs($this->admin)->get('/stocklist');
-        $adminView->assertOk();
-        $adminView->assertSee(route('editSt', $this->stock->id));
+    it('returns stock rows through the backend listing for all roles and preserves edit permissions', function () {
+        $this->actingAs($this->admin)
+            ->getJson(route('stocklist.listing', ['draw' => 1, 'start' => 0, 'length' => 10]))
+            ->assertOk()
+            ->assertJsonPath('recordsTotal', 1)
+            ->assertJsonPath('recordsFiltered', 1)
+            ->assertJsonPath('data.0.id', $this->stock->id)
+            ->assertJsonPath('data.0.can_edit', true)
+            ->assertJsonPath('data.0.can_delete', true);
 
-        // Inventory Manager does not see edit link to updateStock
-        $invView = $this->actingAs($this->inventoryUser)->get('/stocklist');
-        $invView->assertOk();
-        $invView->assertDontSee(route('editSt', $this->stock->id));
+        $this->actingAs($this->inventoryUser)
+            ->getJson(route('stocklist.listing', ['draw' => 1, 'start' => 0, 'length' => 10]))
+            ->assertOk()
+            ->assertJsonPath('data.0.can_edit', false)
+            ->assertJsonPath('data.0.can_delete', false);
 
-        // Read Only User does not see edit link to updateStock
-        $roView = $this->actingAs($this->readOnlyUser)->get('/stocklist');
-        $roView->assertOk();
-        $roView->assertDontSee(route('editSt', $this->stock->id));
+        $this->actingAs($this->readOnlyUser)
+            ->getJson(route('stocklist.listing', ['draw' => 1, 'start' => 0, 'length' => 10]))
+            ->assertOk()
+            ->assertJsonPath('data.0.can_edit', false)
+            ->assertJsonPath('data.0.can_delete', false);
+    });
+
+    it('applies backend search and pagination to the stock listing', function () {
+        Stock::create([
+            'asset_id' => $this->asset2->id,
+            'model' => 'ThinkPad T14 Gen 4',
+            'serial_no' => 'SN-TP-9999',
+            'purchase_date' => '2026-05-10',
+            'expiry_date' => '2031-05-10',
+            'status' => Stock::STATUS_IN_STOCK,
+        ]);
+
+        $response = $this->actingAs($this->admin)->getJson(route('stocklist.listing', [
+            'draw' => 2,
+            'start' => 0,
+            'length' => 10,
+            'search' => ['value' => 'ThinkPad'],
+        ]));
+
+        $response->assertOk()
+            ->assertJsonPath('draw', 2)
+            ->assertJsonPath('recordsTotal', 2)
+            ->assertJsonPath('recordsFiltered', 1)
+            ->assertJsonPath('data.0.model', 'ThinkPad T14 Gen 4');
+    });
+
+    it('returns active issuance rows through the backend listing for all roles', function () {
+        $issuedStock = Stock::create([
+            'asset_id' => $this->asset1->id,
+            'model' => 'Issued Test Model',
+            'serial_no' => 'ISS-TEST-001',
+            'status' => Stock::STATUS_ISSUED,
+        ]);
+        $issuance = new Issuance;
+        $issuance->stock_id = $issuedStock->id;
+        $issuance->assignment_type = 'location';
+        $issuance->location = 'Central Workshop';
+        $issuance->issuance_date = '2026-05-01';
+        $issuance->save();
+
+        $otherIssuedStock = Stock::create([
+            'asset_id' => $this->asset2->id,
+            'model' => 'Another Issued Model',
+            'serial_no' => 'ISS-TEST-002',
+            'status' => Stock::STATUS_ISSUED,
+        ]);
+        $otherIssuance = new Issuance;
+        $otherIssuance->stock_id = $otherIssuedStock->id;
+        $otherIssuance->assignment_type = 'location';
+        $otherIssuance->location = 'Second Workshop';
+        $otherIssuance->issuance_date = '2026-05-02';
+        $otherIssuance->save();
+
+        foreach ([$this->admin, $this->inventoryUser, $this->readOnlyUser] as $user) {
+            $response = $this->actingAs($user)->getJson(route('issuance.listing', [
+                'draw' => 1,
+                'start' => 0,
+                'length' => 10,
+                'search' => ['value' => 'ISS-TEST-001'],
+            ]));
+
+            $response->assertOk()
+                ->assertJsonPath('recordsTotal', 2)
+                ->assertJsonPath('recordsFiltered', 1)
+                ->assertJsonPath('data.0.id', $issuance->id)
+                ->assertJsonPath('data.0.serial_no', 'ISS-TEST-001')
+                ->assertJsonPath('data.0.can_edit', $user->can('inventory.manage'))
+                ->assertJsonPath('data.0.can_delete', $user->isSuperAdmin());
+        }
     });
 });
 

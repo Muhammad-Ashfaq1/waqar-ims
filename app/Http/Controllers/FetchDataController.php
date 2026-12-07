@@ -11,6 +11,7 @@ use App\Models\Issuance;
 use App\Models\User;
 use App\Models\Location;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Http\JsonResponse;
 
 
 class FetchDataController extends Controller
@@ -42,8 +43,89 @@ class FetchDataController extends Controller
 
     //Fetch Stock List data rom database and passing it to the stockList view
     function FetchStockList(){
-        $stock = Stock::with('GetAsset')->where('status','In Stock')->get();
-        return view('stockList', ['stockdata' => $stock]);
+        return view('stockList');
+    }
+
+    public function StockListing(Request $request): JsonResponse
+    {
+        $query = DB::table('stocks')
+            ->leftJoin('assets', 'assets.id', '=', 'stocks.asset_id')
+            ->where('stocks.status', Stock::STATUS_IN_STOCK);
+
+        $recordsTotal = (clone $query)->count('stocks.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('assets.type', 'like', $like)
+                    ->orWhere('stocks.model', 'like', $like)
+                    ->orWhere('stocks.serial_no', 'like', $like)
+                    ->orWhere('stocks.purchase_date', 'like', $like)
+                    ->orWhere('stocks.expiry_date', 'like', $like)
+                    ->orWhere('stocks.status', 'like', $like)
+                    ->orWhere('stocks.created_at', 'like', $like);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('stocks.id');
+        $columnMap = [
+            'asset_type' => 'assets.type',
+            'model' => 'stocks.model',
+            'serial_no' => 'stocks.serial_no',
+            'purchase_date' => 'stocks.purchase_date',
+            'expiry_date' => 'stocks.expiry_date',
+            'status' => 'stocks.status',
+            'created_at' => 'stocks.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderBy('stocks.created_at', 'desc');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $stocks = $query
+            ->orderBy('stocks.id', 'desc')
+            ->offset($start)
+            ->limit($length)
+            ->get([
+                'stocks.id',
+                'assets.type as asset_type',
+                'stocks.model',
+                'stocks.serial_no',
+                'stocks.purchase_date',
+                'stocks.expiry_date',
+                'stocks.status',
+                'stocks.created_at',
+            ]);
+
+        $user = $request->user();
+        $canEdit = $user && ($user->isSuperAdmin() || $user->hasRole('admin'));
+        $canDelete = $user?->isSuperAdmin() ?? false;
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $stocks->map(fn ($stock) => [
+                'id' => (int) $stock->id,
+                'asset_type' => $stock->asset_type ?? '-',
+                'model' => $stock->model ?? '-',
+                'serial_no' => $stock->serial_no ?? '-',
+                'purchase_date' => $stock->purchase_date ?? '-',
+                'expiry_date' => $stock->expiry_date ?? '-',
+                'status' => $stock->status ?? '-',
+                'created_at' => $stock->created_at ?? '-',
+                'can_edit' => (bool) $canEdit,
+                'can_delete' => $canDelete,
+            ])->values(),
+        ]);
     }
     //Fetch Asset List data rom database and passing it to the stockList Dropdown view
     function FetchAssetTypeList() {
@@ -68,12 +150,99 @@ class FetchDataController extends Controller
     }
     // Fetching issuance data from database and passing it to the issuanceInfo view
     function IssuanceList() {
-        $issuances = Issuance::with('getStock.getAsset', 'getEmployee.getDepartment', 'assignedLocation', 'assignedDepartment')
-            ->whereNull('return_date')
-            ->orderByDesc('issuance_date')
-            ->orderByDesc('id')
+        return view('issuanceList');
+    }
+
+    public function IssuanceListing(Request $request): JsonResponse
+    {
+        $query = Issuance::query()
+            ->leftJoin('stocks', 'stocks.id', '=', 'issuances.stock_id')
+            ->leftJoin('assets', 'assets.id', '=', 'stocks.asset_id')
+            ->leftJoin('employees', 'employees.id', '=', 'issuances.employee_id')
+            ->leftJoin('departments as employee_departments', 'employee_departments.id', '=', 'employees.department_id')
+            ->leftJoin('departments as assigned_departments', 'assigned_departments.id', '=', 'issuances.department_id')
+            ->leftJoin('locations', 'locations.id', '=', 'issuances.location_id')
+            ->whereNull('issuances.return_date')
+            ->select('issuances.*')
+            ->with('getStock.getAsset', 'getEmployee.getDepartment', 'assignedLocation', 'assignedDepartment');
+
+        $recordsTotal = (clone $query)->count('issuances.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('issuances.assignment_type', 'like', $like)
+                    ->orWhere('employees.emp_name', 'like', $like)
+                    ->orWhere('issuances.location', 'like', $like)
+                    ->orWhere('locations.name', 'like', $like)
+                    ->orWhere('assigned_departments.dep_name', 'like', $like)
+                    ->orWhere('employee_departments.dep_name', 'like', $like)
+                    ->orWhere('assets.type', 'like', $like)
+                    ->orWhere('stocks.model', 'like', $like)
+                    ->orWhere('stocks.serial_no', 'like', $like)
+                    ->orWhere('stocks.status', 'like', $like)
+                    ->orWhere('issuances.issuance_date', 'like', $like);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('issuances.id');
+        $columnMap = [
+            'assignment_type_label' => "CASE WHEN issuances.assignment_type IS NOT NULL THEN issuances.assignment_type WHEN issuances.employee_id IS NOT NULL THEN 'employee' ELSE 'location' END",
+            'assigned_to' => "COALESCE(NULLIF(employees.emp_name, ''), NULLIF(locations.name, ''), issuances.location)",
+            'department_display' => 'COALESCE(assigned_departments.dep_name, employee_departments.dep_name)',
+            'asset_type' => 'assets.type',
+            'model' => 'stocks.model',
+            'serial_no' => 'stocks.serial_no',
+            'issuance_date' => 'issuances.issuance_date',
+            'status' => 'stocks.status',
+            'location_display' => "COALESCE(NULLIF(locations.name, ''), NULLIF(issuances.location, ''), '-')",
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderByRaw($columnMap[$orderColumn].' '.$orderDirection);
+        } else {
+            $query->orderByDesc('issuances.issuance_date');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $issuances = $query
+            ->orderByDesc('issuances.id')
+            ->offset($start)
+            ->limit($length)
             ->get();
-        return view('issuanceList', ['issuancedata' => $issuances]);
+
+        $user = $request->user();
+        $canEdit = $user?->can('inventory.manage') ?? false;
+        $canDelete = $user?->isSuperAdmin() ?? false;
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $issuances->map(function (Issuance $issuance) use ($canEdit, $canDelete) {
+                $stock = $issuance->getStock;
+
+                return [
+                    'id' => (int) $issuance->id,
+                    'assignment_type_label' => $issuance->assignment_type_label,
+                    'assigned_to' => $issuance->getEmployee?->emp_name ?? $issuance->location_display,
+                    'department_display' => $issuance->department_display,
+                    'asset_type' => $stock?->getAsset?->type ?? '-',
+                    'model' => $stock?->model ?? '-',
+                    'serial_no' => $stock?->serial_no ?? '-',
+                    'issuance_date' => $issuance->issuance_date?->format('d-M-Y') ?? '-',
+                    'status' => $stock?->status ?? '-',
+                    'location_display' => $issuance->location_display,
+                    'can_edit' => (bool) $canEdit,
+                    'can_delete' => $canDelete,
+                ];
+            })->values(),
+        ]);
     }
 
     function ReturnList() {
