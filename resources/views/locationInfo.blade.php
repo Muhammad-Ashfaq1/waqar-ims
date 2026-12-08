@@ -46,8 +46,16 @@
 </div>
 @endsection
 
+@push('styles')
+<link rel="stylesheet" href="{{ asset('vendor/flasher/flasher.min.css') }}">
+<link rel="stylesheet" href="{{ asset('vendor/flasher/toastr.min.css') }}">
+@endpush
+
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="{{ asset('vendor/flasher/flasher.min.js') }}"></script>
+<script src="{{ asset('vendor/flasher/toastr.min.js') }}"></script>
+<script src="{{ asset('vendor/flasher/flasher-toastr.min.js') }}"></script>
 <script src="{{ asset('js/inventory-data-tables.js') }}"></script>
 <script>
 $(function () {
@@ -133,13 +141,22 @@ $(function () {
         type: 'POST',
         data: form.serialize(),
         dataType: 'json',
-        headers: { Accept: 'application/json' }
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
       })
         .done(function (response) {
-          InventoryDataTable.renderFlasherNotification(response);
           InventoryDataTable.removeRow('#location-list-table', rowNode);
+          showLocationSuccessToast(response.message);
         })
         .fail(function (xhr) {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            InventoryDataTable.removeRow('#location-list-table', rowNode);
+            showLocationSuccessToast();
+            return;
+          }
+
           var response = xhr.responseJSON || {};
           InventoryDataTable.renderFlasherNotification(response);
 
@@ -156,6 +173,22 @@ $(function () {
         });
     });
   });
+
+  function showLocationSuccessToast(message) {
+    if (window.toastr && typeof window.toastr.success === 'function') {
+      window.toastr.success(message || 'Location has been deleted successfully', '', { closeButton: true });
+      return;
+    }
+
+    Swal.fire({
+      toast: true,
+      position: 'top-end',
+      title: message || 'Location has been deleted successfully',
+      icon: 'success',
+      showConfirmButton: false,
+      timer: 3000
+    });
+  }
 });
 </script>
 @endpush
