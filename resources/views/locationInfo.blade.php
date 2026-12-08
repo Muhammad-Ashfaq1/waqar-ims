@@ -1,13 +1,15 @@
 @extends('common.master')
 @section('content')
 <div class="right_col bgimg" role="main">
-  <div class="">
+  <div>
     <div class="page-title">
       <div class="title_left">
         <h3>Lahore Waste Management Company</h3>
       </div>
     </div>
+
     <div class="clearfix"></div>
+
     <div class="row">
       <div class="col-md-12 col-sm-12 col-xs-12">
         <div class="x_panel">
@@ -23,7 +25,7 @@
             <div class="clearfix"></div>
           </div>
           <div class="x_content">
-            <table id="datatable-buttons" class="table table-striped table-bordered">
+            <table id="location-list-table" class="table table-striped table-bordered">
               <thead>
                 <tr>
                   <th>Sr.</th>
@@ -34,45 +36,7 @@
                   <th>Action</th>
                 </tr>
               </thead>
-              <tbody>
-                @php $count = 0; @endphp
-                @foreach ($locations as $data)
-                <tr>
-                  <td>{{ ++$count }}</td>
-                  <td>{{ $data->name }}</td>
-                  <td>{{ $data->slug }}</td>
-                  <td>
-                    @if($data->is_active)
-                      <span class="label label-success">Active</span>
-                    @else
-                      <span class="label label-default">Inactive</span>
-                    @endif
-                  </td>
-                  <td>{{ $data->created_at }}</td>
-                  <td>
-                    @can('base-data.manage')
-                    <a href="{{ route('editLocation', $data->id) }}" class="btn btn-app" style="padding: 5px 5px; min-width: 39px; height: 31px;" title="Edit">
-                      <i class="fa fa-edit"></i>
-                    </a>
-                    <form id="delete-location-form-{{ $data->id }}" action="{{ url('delete-location/'.$data->id) }}" method="POST" style="display:inline;">
-                      @csrf
-                      @method('DELETE')
-                      <button type="button"
-                              class="btn btn-app js-delete-location"
-                              style="padding: 5px 5px; min-width: 39px; height: 31px;"
-                              title="Delete"
-                              data-form="#delete-location-form-{{ $data->id }}"
-                              data-name="{{ $data->name }}">
-                        <i class="fa fa-trash"></i>
-                      </button>
-                    </form>
-                    @else
-                    —
-                    @endcan
-                  </td>
-                </tr>
-                @endforeach
-              </tbody>
+              <tbody></tbody>
             </table>
           </div>
         </div>
@@ -84,32 +48,113 @@
 
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="{{ asset('js/inventory-data-tables.js') }}"></script>
 <script>
-$(document).on('click', '.js-delete-location', function (e) {
-  e.preventDefault();
-  var formSelector = $(this).data('form');
-  var name = $(this).data('name') || 'this location';
+$(function () {
+  var editUrl = @json(url('update-location'));
+  var deleteUrl = @json(url('delete-location'));
+  var csrfToken = @json(csrf_token());
+  var escapeHtml = InventoryDataTable.escapeHtml;
 
-  Swal.fire({
-    title: 'Delete this location?',
-    text: 'You want to delete "' + name + '"?',
-    icon: 'warning',
-    showCancelButton: true,
-    focusCancel: true,
-    reverseButtons: true,
-    confirmButtonText: 'Yes, delete it',
-    cancelButtonText: 'Cancel',
-    confirmButtonColor: '#d9534f',
-    cancelButtonColor: '#73879C',
-    customClass: {
-      confirmButton: 'btn btn-danger',
-      cancelButton: 'btn btn-default',
-    },
-    buttonsStyling: false,
-  }).then(function (result) {
-    if (result.isConfirmed) {
-      $(formSelector).submit();
-    }
+  InventoryDataTable.initialize({
+    selector: '#location-list-table',
+    url: @json(route('locations.listing')),
+    columns: [
+      InventoryDataTable.rowNumberColumn(),
+      InventoryDataTable.textColumn('name'),
+      InventoryDataTable.textColumn('slug'),
+      {
+        data: 'is_active',
+        name: 'status',
+        defaultContent: false,
+        render: function (value, type) {
+          if (type !== 'display') return value ? 1 : 0;
+          return value
+            ? '<span class="label label-success">Active</span>'
+            : '<span class="label label-default">Inactive</span>';
+        }
+      },
+      InventoryDataTable.textColumn('created_at'),
+      {
+        data: null,
+        name: 'actions',
+        orderable: false,
+        searchable: false,
+        render: function (data, type, row) {
+          if (type !== 'display' || !row.can_manage) return '&mdash;';
+
+          var id = encodeURIComponent(row.id);
+          var formId = 'delete-location-form-' + escapeHtml(row.id);
+
+          return '<a href="' + editUrl + '/' + id + '" class="btn btn-app"' +
+            ' style="padding:5px 5px;min-width:39px;height:31px;" title="Edit">' +
+            '<i class="fa fa-edit"></i></a> ' +
+            '<form id="' + formId + '" action="' + deleteUrl + '/' + id + '" method="POST" style="display:inline;">' +
+            '<input type="hidden" name="_token" value="' + escapeHtml(csrfToken) + '">' +
+            '<input type="hidden" name="_method" value="DELETE">' +
+            '<button type="button" class="btn btn-app js-delete-location"' +
+            ' style="padding:5px 5px;min-width:39px;height:31px;" title="Delete"' +
+            ' data-form="#' + formId + '" data-name="' + escapeHtml(row.name) + '">' +
+            '<i class="fa fa-trash"></i></button></form>';
+        }
+      }
+    ],
+    emptyTable: 'No locations found.',
+    zeroRecords: 'No locations match your search.'
+  });
+
+  $(document).on('click', '.js-delete-location', function (event) {
+    event.preventDefault();
+    var button = $(this);
+    if (button.data('deleting')) return;
+
+    var form = $(button.data('form'));
+    var rowNode = button.closest('tr')[0];
+
+    Swal.fire({
+      title: 'Delete this location?',
+      text: 'You want to delete "' + (button.data('name') || 'this location') + '"?',
+      icon: 'warning',
+      showCancelButton: true,
+      focusCancel: true,
+      reverseButtons: true,
+      confirmButtonText: 'Yes, delete it',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#d9534f',
+      cancelButtonColor: '#73879C',
+      customClass: { confirmButton: 'btn btn-danger', cancelButton: 'btn btn-default' },
+      buttonsStyling: false
+    }).then(function (result) {
+      if (!result.isConfirmed) return;
+
+      button.data('deleting', true).attr('aria-disabled', 'true');
+      $.ajax({
+        url: form.attr('action'),
+        type: 'POST',
+        data: form.serialize(),
+        dataType: 'json',
+        headers: { Accept: 'application/json' }
+      })
+        .done(function (response) {
+          InventoryDataTable.renderFlasherNotification(response);
+          InventoryDataTable.removeRow('#location-list-table', rowNode);
+        })
+        .fail(function (xhr) {
+          var response = xhr.responseJSON || {};
+          InventoryDataTable.renderFlasherNotification(response);
+
+          if (!response.flasher || !window.flasher) {
+            Swal.fire({
+              title: 'Could not delete location',
+              text: response.message || 'Please try again.',
+              icon: 'error'
+            });
+          }
+        })
+        .always(function () {
+          button.removeData('deleting').removeAttr('aria-disabled');
+        });
+    });
   });
 });
 </script>

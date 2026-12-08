@@ -44,6 +44,7 @@ Route::middleware(Login::class)->group(function () {
     });
 
     Route::get('locationinfo', [LocationController::class, 'index']);
+    Route::get('locationinfo/listing', [LocationController::class, 'listing'])->name('locations.listing');
     Route::get('location-departments', [LocationDepartmentController::class, 'index'])->name('locationDepartments');
 });
 
