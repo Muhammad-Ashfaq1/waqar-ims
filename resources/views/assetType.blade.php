@@ -5,7 +5,7 @@
           <div class="">
             <div class="page-title">
               <div class="title_left">
-                <h3>Departments</h3>
+                <h3>Asset Types</h3>
               </div>
 
               <div class="title_right">
@@ -39,29 +39,16 @@
                   </div>
                   <div class="x_content">
 
-                    <table id="datatable-buttons" class="table table-striped table-bordered">
+                    <table id="asset-type-list-table" class="table table-striped table-bordered">
                       <thead>
                         <tr>
                           <th>Sr.</th>
-                          <th>Department</th>
+                          <th>Asset Type</th>
                           <th>Created Date</th>
 
                         </tr>
                       </thead>
-                    @php
-                        $count = 0;
-                    @endphp
-
-                      <tbody>
-                        @foreach($assetdata as $value)
-                        <tr>
-                          <td>{{++$count}}</td>
-                          <td>{{$value->type}}</td>
-                          <td>{{$value->created_at}}</td>
-
-                        </tr>
-                        @endforeach
-                      </tbody>
+                      <tbody></tbody>
                     </table>
                   </div>
                 </div>
@@ -74,3 +61,22 @@
         </div>
         <!-- /page content -->
 @endsection
+
+@push('scripts')
+<script src="{{ asset('js/inventory-data-tables.js') }}"></script>
+<script>
+$(function () {
+  InventoryDataTable.initialize({
+    selector: '#asset-type-list-table',
+    url: @json(route('asset-types.listing')),
+    columns: [
+      InventoryDataTable.rowNumberColumn(),
+      InventoryDataTable.textColumn('type'),
+      InventoryDataTable.textColumn('created_at')
+    ],
+    emptyTable: 'No asset types found.',
+    zeroRecords: 'No asset types match your search.'
+  });
+});
+</script>
+@endpush

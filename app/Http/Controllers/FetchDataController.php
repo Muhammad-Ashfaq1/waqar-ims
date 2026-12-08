@@ -18,8 +18,56 @@ class FetchDataController extends Controller
 {
     // Fetching department data from database and passing it to the departmentInfo view
     function DepartmentList (){
-        $departments = Department::all();
-        return view('departmentInfo', ['depdata' => $departments]);
+        return view('departmentInfo');
+    }
+
+    public function DepartmentListing(Request $request): JsonResponse
+    {
+        $query = DB::table('departments');
+        $recordsTotal = (clone $query)->count('departments.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('departments.dep_name', 'like', $like)
+                    ->orWhere('departments.created_at', 'like', $like);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('departments.id');
+        $columnMap = [
+            'dep_name' => 'departments.dep_name',
+            'created_at' => 'departments.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderBy('departments.dep_name');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $departments = $query
+            ->orderBy('departments.id')
+            ->offset($start)
+            ->limit($length)
+            ->get(['departments.id', 'departments.dep_name', 'departments.created_at']);
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $departments->map(fn ($department) => [
+                'id' => (int) $department->id,
+                'dep_name' => $department->dep_name,
+                'created_at' => $department->created_at,
+            ])->values(),
+        ]);
     }
 
     // Fetching department data from database and passing it to the Employee Dropdown view
@@ -30,15 +78,133 @@ class FetchDataController extends Controller
 
     // Fetching employee data from database and passing it to the employeeInfo view
     function EmployeeList() {
-        $employees = Employee::with('GetDepartment')->get();
-        return view('employeeInfo', ['empdata' => $employees]);
+        return view('employeeInfo');
+    }
 
+    public function EmployeeListing(Request $request): JsonResponse
+    {
+        $query = DB::table('employees')
+            ->leftJoin('departments', 'departments.id', '=', 'employees.department_id');
+        $recordsTotal = (clone $query)->count('employees.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('employees.emp_name', 'like', $like)
+                    ->orWhere('employees.designation', 'like', $like)
+                    ->orWhere('departments.dep_name', 'like', $like)
+                    ->orWhere('employees.status', 'like', $like)
+                    ->orWhere('employees.type', 'like', $like)
+                    ->orWhere('employees.created_at', 'like', $like);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('employees.id');
+        $columnMap = [
+            'emp_name' => 'employees.emp_name',
+            'designation' => 'employees.designation',
+            'department_name' => 'departments.dep_name',
+            'status' => 'employees.status',
+            'type' => 'employees.type',
+            'created_at' => 'employees.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderBy('employees.emp_name');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $employees = $query
+            ->orderBy('employees.id')
+            ->offset($start)
+            ->limit($length)
+            ->get([
+                'employees.id',
+                'employees.emp_name',
+                'employees.designation',
+                'departments.dep_name as department_name',
+                'employees.status',
+                'employees.type',
+                'employees.created_at',
+            ]);
+        $canEdit = $request->user()?->can('base-data.manage') ?? false;
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $employees->map(fn ($employee) => [
+                'id' => (int) $employee->id,
+                'emp_name' => $employee->emp_name ?? '-',
+                'designation' => $employee->designation ?? '-',
+                'department_name' => $employee->department_name ?? '-',
+                'status' => $employee->status ?? '-',
+                'type' => $employee->type ?? '-',
+                'created_at' => $employee->created_at ?? '-',
+                'can_edit' => (bool) $canEdit,
+            ])->values(),
+        ]);
     }
 
     // Fetching asset type data from database and passing it to the assetType view
     function FetchAssetList(){
-        $assets = Asset::select()->get();
-        return view('assetType', ['assetdata' => $assets]);
+        return view('assetType');
+    }
+
+    public function AssetTypeListing(Request $request): JsonResponse
+    {
+        $query = DB::table('assets');
+        $recordsTotal = (clone $query)->count('assets.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('assets.type', 'like', $like)
+                    ->orWhere('assets.created_at', 'like', $like);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('assets.id');
+        $columnMap = [
+            'type' => 'assets.type',
+            'created_at' => 'assets.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderBy('assets.type');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $assets = $query
+            ->orderBy('assets.id')
+            ->offset($start)
+            ->limit($length)
+            ->get(['assets.id', 'assets.type', 'assets.created_at']);
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $assets->map(fn ($asset) => [
+                'id' => (int) $asset->id,
+                'type' => $asset->type,
+                'created_at' => $asset->created_at,
+            ])->values(),
+        ]);
     }
 
     //Fetch Stock List data rom database and passing it to the stockList view
@@ -403,8 +569,68 @@ class FetchDataController extends Controller
     }
     // Fetching user data from database and passing it to the userList view  (Not in use)  -- This is for admin only to view all users.  Not for regular users.  --
     function UserList() {
-        $users = User::with('roles')->get();
-        return view('user', ['userdata' => $users]);
+        return view('user');
+    }
+
+    public function UserListing(Request $request): JsonResponse
+    {
+        $query = User::query()->with('roles');
+        $recordsTotal = (clone $query)->count('users.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('users.name', 'like', $like)
+                    ->orWhere('users.email', 'like', $like)
+                    ->orWhere('users.created_at', 'like', $like)
+                    ->orWhereRaw("CASE WHEN users.is_active = 1 THEN 'Active' ELSE 'Inactive' END LIKE ?", [$like])
+                    ->orWhereHas('roles', function ($roleQuery) use ($like) {
+                        $roleQuery->where('roles.name', 'like', $like);
+                    });
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('users.id');
+        $columnMap = [
+            'name' => 'users.name',
+            'email' => 'users.email',
+            'status' => 'users.is_active',
+            'created_at' => 'users.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderByDesc('users.created_at');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $users = $query
+            ->orderByDesc('users.id')
+            ->offset($start)
+            ->limit($length)
+            ->get();
+        $canEdit = $request->user()?->can('users.manage') ?? false;
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $users->map(fn (User $user) => [
+                'id' => (int) $user->id,
+                'name' => $user->name ?? '-',
+                'email' => $user->email ?? '-',
+                'role_label' => $user->role_label,
+                'is_active' => (bool) $user->is_active,
+                'created_at' => $user->created_at?->format('Y-m-d H:i:s') ?? '-',
+                'can_edit' => (bool) $canEdit,
+            ])->values(),
+        ]);
     }
 
 }

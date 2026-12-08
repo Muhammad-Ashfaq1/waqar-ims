@@ -30,8 +30,11 @@ Route::middleware(Login::class)->group(function () {
         Route::get('stocklist', 'FetchStockList');
         Route::get('stocklist/listing', 'StockListing')->name('stocklist.listing');
         Route::get('departmentinfo', 'DepartmentList');
+        Route::get('departmentinfo/listing', 'DepartmentListing')->name('departments.listing');
         Route::get('employeeinfo', 'EmployeeList');
+        Route::get('employeeinfo/listing', 'EmployeeListing')->name('employees.listing');
         Route::get('assetTypeInfo', 'FetchAssetList');
+        Route::get('asset-types/listing', 'AssetTypeListing')->name('asset-types.listing');
         Route::get('issuance', 'IssuanceList');
         Route::get('issuance/listing', 'IssuanceListing')->name('issuance.listing');
         Route::get('stock-return', 'ReturnList');
@@ -41,7 +44,9 @@ Route::middleware(Login::class)->group(function () {
     });
 
     Route::get('locationinfo', [LocationController::class, 'index']);
+    Route::get('locationinfo/listing', [LocationController::class, 'listing'])->name('locations.listing');
     Route::get('location-departments', [LocationDepartmentController::class, 'index'])->name('locationDepartments');
+    Route::get('location-departments/listing', [LocationDepartmentController::class, 'listing'])->name('locationDepartments.listing');
 });
 
 Route::middleware([Login::class, 'role:super_admin'])->controller(DeleteDataController::class)->group(function () {
@@ -87,6 +92,7 @@ Route::middleware([Login::class, 'permission:'.UserPermission::UsersManage->valu
 
     Route::controller(FetchDataController::class)->group(function () {
         Route::get('userlist', 'UserList');
+        Route::get('userlist/listing', 'UserListing')->name('users.listing');
     });
 
     Route::view('add-user', 'addUser');
