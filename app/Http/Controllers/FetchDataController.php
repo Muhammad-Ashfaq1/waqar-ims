@@ -37,8 +37,56 @@ class FetchDataController extends Controller
 
     // Fetching asset type data from database and passing it to the assetType view
     function FetchAssetList(){
-        $assets = Asset::select()->get();
-        return view('assetType', ['assetdata' => $assets]);
+        return view('assetType');
+    }
+
+    public function AssetTypeListing(Request $request): JsonResponse
+    {
+        $query = DB::table('assets');
+        $recordsTotal = (clone $query)->count('assets.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('assets.type', 'like', $like)
+                    ->orWhere('assets.created_at', 'like', $like);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('assets.id');
+        $columnMap = [
+            'type' => 'assets.type',
+            'created_at' => 'assets.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderBy('assets.type');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $assets = $query
+            ->orderBy('assets.id')
+            ->offset($start)
+            ->limit($length)
+            ->get(['assets.id', 'assets.type', 'assets.created_at']);
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $assets->map(fn ($asset) => [
+                'id' => (int) $asset->id,
+                'type' => $asset->type,
+                'created_at' => $asset->created_at,
+            ])->values(),
+        ]);
     }
 
     //Fetch Stock List data rom database and passing it to the stockList view

@@ -32,6 +32,7 @@ Route::middleware(Login::class)->group(function () {
         Route::get('departmentinfo', 'DepartmentList');
         Route::get('employeeinfo', 'EmployeeList');
         Route::get('assetTypeInfo', 'FetchAssetList');
+        Route::get('asset-types/listing', 'AssetTypeListing')->name('asset-types.listing');
         Route::get('issuance', 'IssuanceList');
         Route::get('issuance/listing', 'IssuanceListing')->name('issuance.listing');
         Route::get('stock-return', 'ReturnList');
