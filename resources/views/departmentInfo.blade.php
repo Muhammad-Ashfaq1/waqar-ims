@@ -38,7 +38,7 @@
                   </div>
                   <div class="x_content">
 
-                    <table id="datatable-buttons" class="table table-striped table-bordered">
+                    <table id="department-list-table" class="table table-striped table-bordered">
                       <thead>
                         <tr>
                           <th>Sr.</th>
@@ -49,15 +49,7 @@
                       </thead>
 
 
-                      <tbody>
-                        @foreach($depdata as $value)
-                        <tr>
-                          <td>{{$value->id}}</td>
-                          <td>{{$value->dep_name}}</td>
-                          <td>{{$value->created_at}}</td>
-                        </tr>
-                        @endforeach
-                      </tbody>
+                      <tbody></tbody>
                     </table>
                   </div>
                 </div>
@@ -70,3 +62,22 @@
         </div>
         <!-- /page content -->
 @endsection
+
+@push('scripts')
+<script src="{{ asset('js/inventory-data-tables.js') }}"></script>
+<script>
+$(function () {
+  InventoryDataTable.initialize({
+    selector: '#department-list-table',
+    url: @json(route('departments.listing')),
+    columns: [
+      InventoryDataTable.rowNumberColumn(),
+      InventoryDataTable.textColumn('dep_name'),
+      InventoryDataTable.textColumn('created_at')
+    ],
+    emptyTable: 'No departments found.',
+    zeroRecords: 'No departments match your search.'
+  });
+});
+</script>
+@endpush

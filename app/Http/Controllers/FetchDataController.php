@@ -18,8 +18,56 @@ class FetchDataController extends Controller
 {
     // Fetching department data from database and passing it to the departmentInfo view
     function DepartmentList (){
-        $departments = Department::all();
-        return view('departmentInfo', ['depdata' => $departments]);
+        return view('departmentInfo');
+    }
+
+    public function DepartmentListing(Request $request): JsonResponse
+    {
+        $query = DB::table('departments');
+        $recordsTotal = (clone $query)->count('departments.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('departments.dep_name', 'like', $like)
+                    ->orWhere('departments.created_at', 'like', $like);
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('departments.id');
+        $columnMap = [
+            'dep_name' => 'departments.dep_name',
+            'created_at' => 'departments.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderBy('departments.dep_name');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $departments = $query
+            ->orderBy('departments.id')
+            ->offset($start)
+            ->limit($length)
+            ->get(['departments.id', 'departments.dep_name', 'departments.created_at']);
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $departments->map(fn ($department) => [
+                'id' => (int) $department->id,
+                'dep_name' => $department->dep_name,
+                'created_at' => $department->created_at,
+            ])->values(),
+        ]);
     }
 
     // Fetching department data from database and passing it to the Employee Dropdown view

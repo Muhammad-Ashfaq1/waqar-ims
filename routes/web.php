@@ -30,6 +30,7 @@ Route::middleware(Login::class)->group(function () {
         Route::get('stocklist', 'FetchStockList');
         Route::get('stocklist/listing', 'StockListing')->name('stocklist.listing');
         Route::get('departmentinfo', 'DepartmentList');
+        Route::get('departmentinfo/listing', 'DepartmentListing')->name('departments.listing');
         Route::get('employeeinfo', 'EmployeeList');
         Route::get('assetTypeInfo', 'FetchAssetList');
         Route::get('asset-types/listing', 'AssetTypeListing')->name('asset-types.listing');
