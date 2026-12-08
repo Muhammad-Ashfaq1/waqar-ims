@@ -451,8 +451,68 @@ class FetchDataController extends Controller
     }
     // Fetching user data from database and passing it to the userList view  (Not in use)  -- This is for admin only to view all users.  Not for regular users.  --
     function UserList() {
-        $users = User::with('roles')->get();
-        return view('user', ['userdata' => $users]);
+        return view('user');
+    }
+
+    public function UserListing(Request $request): JsonResponse
+    {
+        $query = User::query()->with('roles');
+        $recordsTotal = (clone $query)->count('users.id');
+        $search = trim((string) $request->input('search.value', ''));
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('users.name', 'like', $like)
+                    ->orWhere('users.email', 'like', $like)
+                    ->orWhere('users.created_at', 'like', $like)
+                    ->orWhereRaw("CASE WHEN users.is_active = 1 THEN 'Active' ELSE 'Inactive' END LIKE ?", [$like])
+                    ->orWhereHas('roles', function ($roleQuery) use ($like) {
+                        $roleQuery->where('roles.name', 'like', $like);
+                    });
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count('users.id');
+        $columnMap = [
+            'name' => 'users.name',
+            'email' => 'users.email',
+            'status' => 'users.is_active',
+            'created_at' => 'users.created_at',
+        ];
+        $orderColumnIndex = (int) $request->input('order.0.column', -1);
+        $orderColumn = (string) $request->input("columns.{$orderColumnIndex}.name", '');
+        $orderDirection = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        if (isset($columnMap[$orderColumn])) {
+            $query->orderBy($columnMap[$orderColumn], $orderDirection);
+        } else {
+            $query->orderByDesc('users.created_at');
+        }
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $users = $query
+            ->orderByDesc('users.id')
+            ->offset($start)
+            ->limit($length)
+            ->get();
+        $canEdit = $request->user()?->can('users.manage') ?? false;
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $users->map(fn (User $user) => [
+                'id' => (int) $user->id,
+                'name' => $user->name ?? '-',
+                'email' => $user->email ?? '-',
+                'role_label' => $user->role_label,
+                'is_active' => (bool) $user->is_active,
+                'created_at' => $user->created_at?->format('Y-m-d H:i:s') ?? '-',
+                'can_edit' => (bool) $canEdit,
+            ])->values(),
+        ]);
     }
 
 }

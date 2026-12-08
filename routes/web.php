@@ -88,6 +88,7 @@ Route::middleware([Login::class, 'permission:'.UserPermission::UsersManage->valu
 
     Route::controller(FetchDataController::class)->group(function () {
         Route::get('userlist', 'UserList');
+        Route::get('userlist/listing', 'UserListing')->name('users.listing');
     });
 
     Route::view('add-user', 'addUser');
